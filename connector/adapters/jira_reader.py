@@ -1,0 +1,1 @@
+# Jira read adapter — owned by Kabir Sood. Handles auth, API calls, and response parsing.
