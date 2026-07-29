@@ -1,3 +1,5 @@
 .env
 __pycache__/
 *.pyc
+dashboard.html
+test_writer.py

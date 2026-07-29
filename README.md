@@ -6,14 +6,20 @@ normalizes it into a Universal Data Structure (UDS), and writes it to a target
 
 ## Project Structure
 ```
-connector/
-├── main.py                        # Entry point
+314526_Connectors/
+├── main.py                        # Entry point — runs the orchestrator
 ├── .env.example                   # Copy to .env and add your API key
-├── connector/
-│   ├── orchestrator.py            # Claude reasoning layer (Sara)
-│   ├── uds.py                     # Universal Data Structure schema (Hargunn)
-│   └── adapters/
-│       └── jira_reader.py         # Jira read adapter (Kabir)
+└── connector/
+    ├── orchestrator.py            # Claude reasoning layer — prompt construction
+    │                              # and reasoning loop (Sara)
+    ├── uds.py                     # Universal Data Structure schema and
+    │                              # normalization builders (Hargunn)
+    └── adapters/
+        ├── jira_reader.py         # Jira read adapter — auth, API calls,
+        │                          # pagination, response parsing (Kabir)
+        ├── mock_jira.py           # Mock Jira data for local testing (Kabir)
+        └── html_writer.py         # HTML write adapter — renders UDS as a
+                                   # self-contained dashboard (Sara)
 ```
 
 ## Setup & Run
