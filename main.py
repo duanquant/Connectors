@@ -27,8 +27,13 @@ def main():
 
     # Step 1: Read
     print("[pipeline] Reading from mock Jira...")
+    # raw_issues = jira_reader.read_issues(
+    #     "assignee = currentUser() AND status = 'In Progress'"
+    # )
+    use_live = os.environ.get("USE_LIVE", "false").lower() == "true"
     raw_issues = jira_reader.read_issues(
-        "assignee = currentUser() AND status = 'In Progress'"
+        "project = BC ORDER BY created DESC",
+        live=use_live
     )
     print(f"[pipeline] Retrieved {len(raw_issues)} issues.")
 

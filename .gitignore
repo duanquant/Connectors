@@ -4,3 +4,4 @@ __pycache__/
 dashboard.html
 test_writer.py
 test_mcp_reader.py
+test_live_reader.py
