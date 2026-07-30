@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 dashboard.html
 test_writer.py
+test_mcp_reader.py
