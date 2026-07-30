@@ -7,17 +7,19 @@ normalizes it into a Universal Data Structure (UDS), and writes it to a target
 ## Project Structure
 ```
 314526_Connectors/
-├── main.py                        # Entry point — runs the orchestrator
-├── .env.example                   # Copy to .env and add your API key
+├── main.py                        # Entry point — runs the full mock pipeline
+├── .env.example                   # Copy to .env and fill in your keys
 └── connector/
     ├── orchestrator.py            # Claude reasoning layer — prompt construction
     │                              # and reasoning loop (Sara)
     ├── uds.py                     # Universal Data Structure schema and
     │                              # normalization builders (Hargunn)
     └── adapters/
-        ├── jira_reader.py         # Jira read adapter — auth, API calls,
-        │                          # pagination, response parsing (Kabir)
+        ├── jira_reader.py         # Mock Jira read adapter — pagination and
+        │                          # response parsing (Kabir)
         ├── mock_jira.py           # Mock Jira data for local testing (Kabir)
+        ├── jira_mcp_reader.py     # Live Jira read adapter — Claude + Jira MCP
+        │                          # + Context7 (Kabir)
         └── html_writer.py         # HTML write adapter — renders UDS as a
                                    # self-contained dashboard (Sara)
 ```
