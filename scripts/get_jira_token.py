@@ -13,27 +13,30 @@ access token so you can paste it into .env as JIRA_OAUTH_TOKEN.
 --resources uses the JIRA_OAUTH_TOKEN already in .env to call the accessible-resources
 endpoint and print the cloudId UUID for each site. Use this when the MCP returns
 "having trouble completing this action" — the cloudId must be the UUID, not the hostname.
+
+The OAuth crypto and HTTP calls live in auth_helper.py (project root), shared with
+app.py. This script owns only the local callback server and the CLI output.
 """
 
-import base64
-import hashlib
 import http.server
-import json
 import os
-import secrets
+import sys
+import urllib.error
 import urllib.parse
-import urllib.request
 import webbrowser
 from pathlib import Path
+
+# Project root on the path so we can import the shared auth helper.
+_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_ROOT))
+
+import auth_helper  # noqa: E402 — must follow sys.path setup
 
 
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
 REDIRECT_URI = "http://localhost:8000/callback"
-AUTH_URL = "https://auth.atlassian.com/authorize"
-TOKEN_URL = "https://auth.atlassian.com/oauth/token"
-SCOPES = "read:jira-work read:jira-user offline_access"
 PORT = 8000
 
 
@@ -41,26 +44,16 @@ PORT = 8000
 # Load .env from project root (no external deps required)
 # ---------------------------------------------------------------------------
 def _load_dotenv():
-    env_path = Path(__file__).resolve().parent.parent / ".env"
+    env_path = _ROOT / ".env"
     if not env_path.exists():
         return
-    with env_path.open() as f:
+    with env_path.open(encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, value = line.partition("=")
             os.environ.setdefault(key.strip(), value.strip())
-
-
-# ---------------------------------------------------------------------------
-# PKCE helpers
-# ---------------------------------------------------------------------------
-def _pkce_pair():
-    verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
-    digest = hashlib.sha256(verifier.encode()).digest()
-    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
-    return verifier, challenge
 
 
 # ---------------------------------------------------------------------------
@@ -105,29 +98,6 @@ def _wait_for_callback():
 
 
 # ---------------------------------------------------------------------------
-# Token exchange
-# ---------------------------------------------------------------------------
-def _exchange_code(code, verifier, client_id, client_secret):
-    payload = json.dumps({
-        "grant_type": "authorization_code",
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "code": code,
-        "redirect_uri": REDIRECT_URI,
-        "code_verifier": verifier,
-    }).encode()
-
-    req = urllib.request.Request(
-        TOKEN_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req) as resp:
-        return json.loads(resp.read())
-
-
-# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 def main():
@@ -148,21 +118,9 @@ def main():
             "Add it to your .env file (same app as ATLASSIAN_CLIENT_ID)."
         )
 
-    verifier, challenge = _pkce_pair()
-    state = secrets.token_urlsafe(16)
-
-    params = {
-        "audience": "api.atlassian.com",
-        "client_id": client_id,
-        "scope": SCOPES,
-        "redirect_uri": REDIRECT_URI,
-        "response_type": "code",
-        "prompt": "consent",
-        "state": state,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-    }
-    auth_url = f"{AUTH_URL}?{urllib.parse.urlencode(params)}"
+    verifier, challenge = auth_helper.pkce_pair()
+    state = auth_helper.new_state()
+    auth_url = auth_helper.build_authorize_url(client_id, REDIRECT_URI, state, challenge)
 
     print(f"Opening browser for Atlassian consent...\n{auth_url}\n")
     print(f"Waiting for callback on {REDIRECT_URI} ...")
@@ -181,7 +139,7 @@ def main():
         raise SystemExit(f"No code in callback: {callback}")
 
     print("Exchanging code for tokens...")
-    tokens = _exchange_code(code, verifier, client_id, client_secret)
+    tokens = auth_helper.exchange_code(code, verifier, client_id, client_secret, REDIRECT_URI)
 
     access_token = tokens.get("access_token")
     refresh_token = tokens.get("refresh_token")
@@ -220,18 +178,8 @@ def print_accessible_resources():
             "Run  python scripts/get_jira_token.py  first to obtain one."
         )
 
-    req = urllib.request.Request(
-        "https://api.atlassian.com/oauth/token/accessible-resources",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-        },
-        method="GET",
-    )
-
     try:
-        with urllib.request.urlopen(req) as resp:
-            sites = json.loads(resp.read())
+        sites = auth_helper.get_accessible_resources(token)
     except urllib.error.HTTPError as exc:
         body = exc.read().decode(errors="replace")
         raise SystemExit(f"HTTP {exc.code} from accessible-resources: {body}") from exc
@@ -258,7 +206,6 @@ def print_accessible_resources():
 # Entry point
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    import sys
     if "--resources" in sys.argv:
         print_accessible_resources()
     else:

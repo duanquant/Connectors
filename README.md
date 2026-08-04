@@ -7,11 +7,14 @@ normalizes it into a Universal Data Structure (UDS), and writes it to a target
 ## Project Structure
 ```
 314526_Connectors/
-├── app.py                         # Web UI — paste a Jira URL, generate dashboard
+├── app.py                         # Web UI — connect to Jira, pick a project,
+│                                  # generate and view the dashboard
+├── auth_helper.py                 # Shared Atlassian OAuth 2.1 (PKCE) logic —
+│                                  # used by app.py and get_jira_token.py
 ├── main.py                        # CLI entry point — runs full mock pipeline locally
 ├── .env.example                   # Copy to .env and fill in your keys
 ├── scripts/
-│   └── get_jira_token.py          # PKCE OAuth flow — fetches Atlassian access token
+│   └── get_jira_token.py          # Standalone OAuth flow — prints a token to stdout
 └── connector/
     ├── orchestrator.py            # Claude reasoning layer — prompt construction
     │                              # and reasoning loop (Sara)
@@ -20,7 +23,7 @@ normalizes it into a Universal Data Structure (UDS), and writes it to a target
     └── adapters/
         ├── jira_reader.py         # Jira read adapter — mock and live REST API
         │                          # modes (Kabir)
-        ├── mock_jira.py           # Mock Jira data for local testing (Kabir)
+        ├── mock_jira.py           # Mock Jira data for local testing
         ├── jira_mcp_reader.py     # Jira MCP adapter — Claude + Context7 (Kabir)
         └── html_writer.py         # HTML write adapter — renders UDS as an
                                    # interactive dashboard (Sara)
@@ -28,23 +31,36 @@ normalizes it into a Universal Data Structure (UDS), and writes it to a target
 
 ## Setup
 
-1. Copy `.env.example` to `.env` and fill in your keys
-2. `pip install anthropic`
-3. Get an Atlassian OAuth token: `python scripts/get_jira_token.py`
+One-time developer setup. Nothing here is part of the end-user flow.
+
+1. Register an OAuth 2.0 app at [developer.atlassian.com/console/myapps](https://developer.atlassian.com/console/myapps)
+   - Callback URL: `http://localhost:8080/callback`
+   - Scopes: `read:jira-work`, `read:jira-user`
+2. Copy `.env.example` to `.env` and fill in `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET`
+3. `pip install anthropic`
 
 ## Run
 
 ```bash
-# Web UI (live Jira data)
 python app.py
-# → open http://localhost:8080, paste a Jira board URL
-
-# Mock pipeline (no credentials needed)
-python main.py
-# → opens dashboard.html with mock data
+# → open http://localhost:8080
 ```
 
-## Architecture
+From there everything happens in the browser: click **Connect to Jira**, approve
+read-only access, pick a project from the dropdown, and click **Generate
+dashboard**. **View dashboard** opens the result in a new tab. **Disconnect**
+clears the session and returns to the connect screen.
+
+The app writes tokens back to `.env`, so restarting doesn't require
+re-authenticating. Expired access tokens refresh automatically. `.env` is
+gitignored.
+
+To run the pipeline without any credentials:
+
+```bash
+python main.py
+# → writes dashboard.html from mock data
+```
 
 ## Architecture
 
@@ -66,22 +82,22 @@ No direct integrations between systems.
 
 ## Environment Variables
 
-| Variable | Required | Description |
+| Variable | Set by | Description |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Always | Anthropic API key |
-| `JIRA_OAUTH_TOKEN` | Live only | From `scripts/get_jira_token.py` |
-| `JIRA_REFRESH_TOKEN` | Live only | For token renewal |
-| `JIRA_CLOUD_ID` | Live only | From `scripts/get_jira_token.py --resources` |
-| `ATLASSIAN_CLIENT_ID` | Live only | Atlassian OAuth app client ID |
-| `ATLASSIAN_CLIENT_SECRET` | Live only | Atlassian OAuth app client secret |
-| `JIRA_MCP_URL` | MCP only | Atlassian MCP endpoint |
-| `CONTEXT7_MCP_URL` | MCP only | Context7 docs MCP endpoint |
-| `USE_LIVE` | Optional | Set to `true` for live Jira data in `main.py` |
+| `ATLASSIAN_CLIENT_ID` | You | Atlassian OAuth app client ID |
+| `ATLASSIAN_CLIENT_SECRET` | You | Atlassian OAuth app client secret |
+| `ANTHROPIC_API_KEY` | You | Anthropic API key (orchestrator only) |
+| `JIRA_OAUTH_TOKEN` | The app | Access token — written on connect, refreshed on expiry |
+| `JIRA_REFRESH_TOKEN` | The app | Used to renew the access token |
+| `JIRA_CLOUD_ID` | The app | Atlassian site UUID — resolved on connect |
+| `JIRA_MCP_URL` | Default | Atlassian MCP endpoint (`jira_mcp_reader.py` only) |
+| `CONTEXT7_MCP_URL` | Default | Context7 docs MCP endpoint |
+| `USE_LIVE` | You | Set to `true` for live Jira data in `main.py` |
 
 ## Ownership
 
 | Component | Owner | Status |
 |---|---|---|
-| Orchestrator, HTML write adapter, UI, live pipeline | Sara | Done |
+| Orchestrator, HTML write adapter, UI, live pipeline, OAuth | Sara | Done |
 | Jira read adapter, MCP/Context7 integration | Kabir | In Progress |
 | UDS schema | Hargunn | Done |
