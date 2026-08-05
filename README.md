@@ -12,6 +12,7 @@ normalizes it into a Universal Data Structure (UDS), and writes it to a target
 ├── auth_helper.py                 # Shared Atlassian OAuth 2.1 (PKCE) logic —
 │                                  # used by app.py and get_jira_token.py
 ├── main.py                        # CLI entry point — runs full mock pipeline locally
+├── requirements.txt               # Python dependencies (anthropic)
 ├── .env.example                   # Copy to .env and fill in your keys
 ├── scripts/
 │   └── get_jira_token.py          # Standalone OAuth flow — prints a token to stdout
@@ -24,7 +25,8 @@ normalizes it into a Universal Data Structure (UDS), and writes it to a target
         ├── jira_reader.py         # Jira read adapter — mock and live REST API
         │                          # modes (Kabir)
         ├── mock_jira.py           # Mock Jira data for local testing
-        ├── jira_mcp_reader.py     # Jira MCP adapter — Claude + Context7 (Kabir)
+        ├── jira_mcp_reader.py     # Jira MCP adapter — Claude + Context7 (Kabir, in
+        |                          # progress)
         └── html_writer.py         # HTML write adapter — renders UDS as an
                                    # interactive dashboard (Sara)
 ```
@@ -37,7 +39,7 @@ One-time developer setup. Nothing here is part of the end-user flow.
    - Callback URL: `http://localhost:8080/callback`
    - Scopes: `read:jira-work`, `read:jira-user`
 2. Copy `.env.example` to `.env` and fill in `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET`
-3. `pip install anthropic`
+3. `pip install -r requirements.txt`
 
 ## Run
 
