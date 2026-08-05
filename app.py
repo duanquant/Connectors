@@ -13,10 +13,10 @@ browser:
     3. Pick a project and click "Generate Dashboard" — dashboard.html is written
        to the project root.
 
-Tokens (access + refresh) and the cloudId are kept in module-level memory and
-also written to .env, so restarting the app does not require re-authenticating.
-If a Jira call returns 401, the app refreshes the token and retries once; if that
-fails it falls back to the "Connect to Jira" button.
+Tokens (access + refresh) and the cloudId live in module-level memory only —
+they are never written to disk, so restarting the app requires reconnecting via
+"Connect to Jira". If a Jira call returns 401, the app refreshes the token and
+retries once; if that fails it falls back to the "Connect to Jira" button.
 
 The OAuth crypto/HTTP lives in auth_helper.py (shared with
 scripts/get_jira_token.py). ATLASSIAN_CLIENT_ID / ATLASSIAN_CLIENT_SECRET are
@@ -69,14 +69,15 @@ from html_writer import write_html  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
-# Auth state (module-level, in memory).
-# Seeded from .env so a restart doesn't force re-authentication.
+# Auth state (module-level, in memory only — never persisted).
+# Always starts empty, so a fresh start shows the Connect screen and a restart
+# requires reconnecting.
 # ---------------------------------------------------------------------------
 _auth = {
-    "access_token":  os.environ.get("JIRA_OAUTH_TOKEN") or None,
-    "refresh_token": os.environ.get("JIRA_REFRESH_TOKEN") or None,
-    "cloud_id":      os.environ.get("JIRA_CLOUD_ID") or None,
-    "site_url":      None,   # nice-to-have for dashboard links; not persisted
+    "access_token":  None,
+    "refresh_token": None,
+    "cloud_id":      None,
+    "site_url":      None,
 }
 
 # Transient PKCE/CSRF state — only populated between /auth/start and /callback.
@@ -106,33 +107,6 @@ def _redirect_uri():
     return f"http://localhost:{_PORT}/callback"
 
 
-# ---------------------------------------------------------------------------
-# .env persistence — update matching keys in place, append new ones, utf-8.
-# ---------------------------------------------------------------------------
-def _write_env(updates):
-    env_path = _ROOT / ".env"
-    lines = []
-    if env_path.exists():
-        with env_path.open(encoding="utf-8") as f:
-            lines = f.read().splitlines()
-
-    remaining = dict(updates)
-    out = []
-    for line in lines:
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#") and "=" in stripped:
-            key = stripped.split("=", 1)[0].strip()
-            if key in remaining:
-                out.append(f"{key}={remaining.pop(key)}")
-                continue
-        out.append(line)
-    for key, value in remaining.items():
-        out.append(f"{key}={value}")
-
-    with env_path.open("w", encoding="utf-8") as f:
-        f.write("\n".join(out) + "\n")
-
-
 def _apply_tokens_to_reader():
     """Push current tokens into jira_reader's module-level state.
 
@@ -148,13 +122,8 @@ def _apply_tokens_to_reader():
 
 
 def _persist_auth():
-    """Apply tokens to the reader and write them through to .env."""
+    """Sync the current tokens into jira_reader (in-memory only; nothing on disk)."""
     _apply_tokens_to_reader()
-    _write_env({
-        "JIRA_OAUTH_TOKEN":   _auth["access_token"] or "",
-        "JIRA_REFRESH_TOKEN": _auth["refresh_token"] or "",
-        "JIRA_CLOUD_ID":      _auth["cloud_id"] or "",
-    })
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +133,7 @@ def _refresh_tokens():
     """Try to refresh the access token. Returns True on success.
 
     On success, updates _auth (Atlassian rotates the refresh token, so we store
-    whatever comes back), the reader, and .env.
+    whatever comes back) and the reader.
     """
     cid, csecret = _client_creds()
     if not _auth["refresh_token"] or not cid or not csecret:
@@ -803,7 +772,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         _pending_oauth["verifier"] = None
         _pending_oauth["state"] = None
         _persist_auth()
-        print("[auth] authenticated; tokens written to .env")
+        print("[auth] authenticated; tokens held in memory")
 
         self._redirect("/")
 
@@ -882,10 +851,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         # linger into the next connect attempt.
         _pending_oauth["verifier"] = None
         _pending_oauth["state"] = None
-        # Reuse _persist_auth: resets jira_reader and writes the JIRA_* keys
-        # back to .env as empty strings (values are now None).
+        # Sync the cleared state into jira_reader (in-memory only; no disk writes).
         _persist_auth()
-        print("[auth] disconnected; cleared tokens from memory and .env")
+        print("[auth] disconnected; cleared tokens from memory")
         self._send_json({"success": True})
 
     def log_message(self, fmt, *args):
@@ -899,7 +867,7 @@ _PORT = int(os.environ.get("APP_PORT", "8080"))
 
 
 def main():
-    # Keep the reader's token in sync with our seeded state at startup.
+    # Start the reader from the empty auth state (no tokens until Connect).
     _apply_tokens_to_reader()
 
     server = http.server.HTTPServer(("127.0.0.1", _PORT), _Handler)
@@ -907,8 +875,6 @@ def main():
     if not all(_client_creds()):
         print("  ! ATLASSIAN_CLIENT_ID / ATLASSIAN_CLIENT_SECRET not set — "
               "the page will explain the one-time setup.")
-    elif _auth["access_token"]:
-        print("  Authenticated from .env — projects will load automatically.")
     else:
         print("  Not authenticated — open the page and click 'Connect to Jira'.")
     print("Press Ctrl+C to stop.")
